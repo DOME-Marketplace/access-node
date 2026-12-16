@@ -1,6 +1,6 @@
 # access-node
 
-![Version: 1.4.1-PRE-160](https://img.shields.io/badge/Version-1.4.1--PRE--160-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 0.0.1](https://img.shields.io/badge/AppVersion-0.0.1-informational?style=flat-square)
+![Version: 1.4.2-PRE-109](https://img.shields.io/badge/Version-1.4.2--PRE--109-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 0.0.1](https://img.shields.io/badge/AppVersion-0.0.1-informational?style=flat-square)
 
 Umbrella Chart for the DOME Marketplace access-node
 
@@ -65,16 +65,18 @@ Umbrella Chart for the DOME Marketplace access-node
 | desmos.image.pullPolicy | string | `"IfNotPresent"` |  |
 | desmos.image.repository | string | `"in2workspace/in2-desmos-api"` |  |
 | desmos.image.tag | string | `"v2.0.28"` |  |
-| dlt-adapter.enabled | bool | `true` | should the dlt-adapter be enabled |
-| dlt-adapter.env.DEBUG | string | `"*"` |  |
-| dlt-adapter.env.ISS | string | `"<YOUR-ORGANIZATION-ID-IN>"` |  |
-| dlt-adapter.env.PRIVATE_KEY | string | `"<YOUR-PRIVATE-KEY>"` |  |
-| dlt-adapter.env.RPC_ADDRESS | string | `"https://red-t.alastria.io/v0/9461d9f4292b41230527d57ee90652a6"` |  |
-| dlt-adapter.existingSecret.enabled | bool | `false` |  |
-| dlt-adapter.existingSecret.key | string | `"private-key"` |  |
-| dlt-adapter.existingSecret.name | string | `"private-key-secret"` |  |
-| dlt-adapter.fullnameOverride | string | `"dlt-adapter"` | overrides the generated name, provides stable service names - this should be avoided if multiple instances are available in the same namespace |
-| dlt-adapter.service.port | int | `8080` |  |
+| dlt-adapter-alastria.enabled | bool | `true` | should the dlt-adapter be enabled |
+| dlt-adapter-alastria.env.DEBUG | string | `"*"` |  |
+| dlt-adapter-alastria.env.ISS | string | `"<YOUR-ORGANIZATION-ID-IN>"` |  |
+| dlt-adapter-alastria.env.PRIVATE_KEY | string | `"<YOUR-PRIVATE-KEY>"` |  |
+| dlt-adapter-alastria.env.RPC_ADDRESS | string | `"https://red-t.alastria.io/v0/9461d9f4292b41230527d57ee90652a6"` |  |
+| dlt-adapter-alastria.existingSecret.enabled | bool | `false` |  |
+| dlt-adapter-alastria.existingSecret.key | string | `"private-key"` |  |
+| dlt-adapter-alastria.existingSecret.name | string | `"private-key-secret"` |  |
+| dlt-adapter-alastria.fullnameOverride | string | `"dlt-adapter"` | overrides the generated name, provides stable service names - this should be avoided if multiple instances are available in the same namespace |
+| dlt-adapter-alastria.service.port | int | `8080` |  |
+| dlt-adapter-hashnet.enabled | bool | `false` |  |
+| dome-ied.enabled | bool | `false` |  |
 | kafka.enabled | bool | `false` | should kafka be enabled? |
 | postgis.auth.enablePostgresUser | bool | `true` | should the default postgres user be enabled |
 | postgis.auth.password | string | `"postgres"` | username to be used |
