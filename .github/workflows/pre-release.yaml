@@ -11,76 +11,39 @@ on:
 
 jobs:
 
-#    it:
-#      runs-on: ubuntu-latest
-#
-#      steps:
-#        - uses: actions/checkout@v2
-#
-#        - uses: actions/setup-java@v1
-#          with:
-#            java-version: '17'
-#            java-package: jdk
-#
-#        - uses: azure/setup-helm@v3
-#
-#        - name: Execute tests
-#          id: test
-#          run: |
-#            cd it
-#            mvn clean test integration-test
+    it:
+      uses: ./.github/workflows/it.yaml
+      # A reusable workflow cannot grant itself more than the caller has, so the scopes its
+      # reporting step needs have to be handed down from here.
+      permissions:
+        contents: read
+        checks: write
+        pull-requests: write
 
-    check-changes: 
-
-#      needs: ["it" ]
-      runs-on: ubuntu-latest
-
-      outputs:
-        changed: ${{ steps.changes.outputs.changed }}
-
-      steps:
-
-        - uses: actions/checkout@v3
-          with:
-            fetch-depth: 0
-
-        - name: Get changed files
-          id: changed-files
-          uses: tj-actions/changed-files@v14.6
-
-        - name: Check changes
-          id: changes
-          shell: bash
-          run: |
-
-            for file in ${{ steps.changed-files.outputs.all_changed_and_modified_files }}; do         
-
-              echo "$file was changed"
-              baseFolder=$(cut -d'/' -f1 <<< "$file")
-              chartName=$(cut -d'/' -f2 <<< "$file")
-              if [ $baseFolder = "charts" ] && [ $chartName = "access-node" ]; then
-                echo "changed=true" >> "$GITHUB_OUTPUT"
-                break;
-              fi  
-            done    
+    check-changes:
+      # Gates publishing on the suite passing: deploy depends on this rather
+      # than on it directly, so dropping this would let a release go out with
+      # the tests still running.
+      needs: ["it"]
+      uses: ./.github/workflows/chart-changed.yaml
 
     generate-version:
       needs: ["check-changes" ]
-      if: ${{ needs.check-changes.outputs.changed }}
+      if: needs.check-changes.outputs.changed == 'true'
       runs-on: ubuntu-latest
 
       outputs:
         version: ${{ steps.out.outputs.version }}
 
       steps:
-        - uses: actions/checkout@v2
+        - uses: actions/checkout@v7.0.1
 
         - id: bump
-          uses: zwaldowski/match-label-action@v1
+          uses: zwaldowski/match-label-action@741aab5a93a215d559b62e24b860b46f049a0920  # v6
           with:
             allowed: major,minor,patch
 
-        - uses: zwaldowski/semver-release-action@v2
+        - uses: zwaldowski/semver-release-action@a6a8309186ccf60c52ea2463a723c78d3b924577  # v4
           with:
             dry_run: true
             bump: ${{ steps.bump.outputs.match }}
@@ -98,14 +61,18 @@ jobs:
 
       needs: ["check-changes", "generate-version" ]
       runs-on: ubuntu-latest
-      if: ${{ needs.check-changes.outputs.changed }}
+      if: needs.check-changes.outputs.changed == 'true'
 
       steps:
 
-        - uses: actions/checkout@v2
-
-        - name: Fetch history
-          run: git fetch --prune --unshallow
+        # On a pull_request event checkout lands on the merge ref, not the branch tip, so
+        # pushing HEAD back would carry a merge of main onto the PR branch. Ask for the
+        # branch itself; fetch-depth 0 replaces the manual unshallow, which errors on a
+        # complete clone anyway.
+        - uses: actions/checkout@v7.0.1
+          with:
+            ref: ${{ github.head_ref }}
+            fetch-depth: 0
 
         - name: Configure Git
           run: |
@@ -119,7 +86,11 @@ jobs:
             ./get_helm.sh
 
         # prepare yaml parser
-        - uses: actions/setup-go@v4
+        # setup-go dropped its implicit version default; without one it falls back to
+        # whatever the runner happens to ship.
+        - uses: actions/setup-go@v7.0.0
+          with:
+            go-version: stable
         - name: Install yq
           run: |
             go install github.com/mikefarah/yq/v4@latest
@@ -140,6 +111,10 @@ jobs:
             git config --local user.name "github-actions[bot]"
             git status
 
+            # No [skip ci] here, however tempting. Squashing a pull request folds every
+            # commit message into one, so the marker travelled into main and GitHub skipped
+            # the whole Release run -- 1.3.19 went unpublished after #135 with no failure to
+            # notice. A marker that silences the release is worse than the runs it silenced.
             git commit -m "Update helm documentation" -a
 
             echo status update
@@ -147,12 +122,13 @@ jobs:
 
         - name: Push changes
           continue-on-error: true
-          uses: ad-m/github-push-action@master
+          uses: ad-m/github-push-action@881a6320fdb16eb5318c5054f31c218aec2b324c  # v1.3.0
           with:
             branch: ${{ github.head_ref }}
 
         - name: Run chart-releaser
-          uses: helm/chart-releaser-action@main
+          id: cr
+          uses: helm/chart-releaser-action@92c6b97fa9f664492a2592e0d1d80bc6bf378957  # v1.9.0
           env:
             CR_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
             CR_SKIP_EXISTING: true
@@ -160,7 +136,12 @@ jobs:
             skip_upload: true
 
 
+        # cr index builds the index from .cr-release-packages, which the step above only
+        # fills when it actually packages a chart. With nothing released there is nothing to
+        # index, and the action skips installing cr altogether, so this would fail on the
+        # missing binary and then again on an empty commit.
         - name: Create index.yaml
+          if: steps.cr.outputs.changed_charts != ''
           run: |
             owner=$(cut -d '/' -f 1 <<< "$GITHUB_REPOSITORY")
             repo=$(cut -d '/' -f 2 <<< "$GITHUB_REPOSITORY")
@@ -174,5 +155,42 @@ jobs:
             git add pre/index.yaml
             git commit -m "add pre-index"
             git push --set-upstream origin gh-pages
+
+        # The suite proves the chart in the repository works; nothing proves that what we
+        # publish can actually be installed. Pull it back the way a consumer would -- through
+        # the Helm repository index, not the release URL -- so a broken or stale index is
+        # caught here rather than by whoever tries to install it.
+        #
+        # Runs after the index has been updated, and keeps retrying because that is not the
+        # same as the index being served: pushing to gh-pages starts a Pages build, and until
+        # it finishes the old index is still what answers. Retrying through that window is
+        # what separates a genuinely broken chart from one that is merely not published yet.
+        # helm repo update goes inside the loop so each attempt refetches rather than reusing
+        # the first, stale, index.
+        - name: Verify the published chart
+          if: steps.cr.outputs.changed_charts != ''
+          run: |
+            version="${{ needs.generate-version.outputs.version }}"
+            helm repo add access-node-pre https://dome-marketplace.github.io/access-node/pre/
+
+            for attempt in $(seq 1 15); do
+              helm repo update access-node-pre > /dev/null
+              if helm pull access-node-pre/access-node --version "$version"; then
+                break
+              fi
+              echo "chart $version not served yet (attempt $attempt), retrying"
+              sleep 20
+            done
+
+            if [ ! -f "access-node-$version.tgz" ]; then
+              echo "chart $version never became installable from https://dome-marketplace.github.io/access-node/pre/"
+              exit 1
+            fi
+
+            # Renders rather than lints: the package vendors its dependencies, so this
+            # executes every template instead of only checking their shape.
+            helm template verify "access-node-$version.tgz" > /dev/null
+            echo "published chart $version installs and renders"
+
 
         

@@ -6,78 +6,40 @@ on:
       - main
 
 jobs:
-#    it:
-#      runs-on: ubuntu-latest
-#
-#      steps:
-#        - uses: actions/checkout@v2
-#
-#        - uses: actions/setup-java@v1
-#          with:
-#            java-version: '17'
-#            java-package: jdk
-#
-#        - uses: azure/setup-helm@v3
-#
-#        - name: Execute tests
-#          id: test
-#          run: |
-#            cd it
-#            mvn clean test integration-test
+    it:
+      uses: ./.github/workflows/it.yaml
+      # A reusable workflow cannot grant itself more than the caller has, so the scopes its
+      # reporting step needs have to be handed down from here.
+      permissions:
+        contents: read
+        checks: write
+        pull-requests: write
 
-    check-changes: 
-
-#      needs: ["it" ]
-      runs-on: ubuntu-latest
-
-      outputs:
-        changed: ${{ steps.changes.outputs.changed }}
-
-      steps:
-
-        - uses: actions/checkout@v3
-          with:
-            fetch-depth: 0
-
-        - name: Get changed files
-          id: changed-files
-          uses: tj-actions/changed-files@v14.6
-
-        - name: Check changes
-          id: changes
-          shell: bash
-          run: |
-
-            for file in ${{ steps.changed-files.outputs.all_changed_and_modified_files }}; do         
-
-              echo "$file was changed"
-              baseFolder=$(cut -d'/' -f1 <<< "$file")
-              chartName=$(cut -d'/' -f2 <<< "$file")
-              if [ $baseFolder = "charts" ] && [ $chartName = "access-node" ]; then
-                echo "changed=true" >> "$GITHUB_OUTPUT"
-                break;
-              fi  
-            done  
+    check-changes:
+      # Gates publishing on the suite passing: deploy depends on this rather
+      # than on it directly, so dropping this would let a release go out with
+      # the tests still running.
+      needs: ["it"]
+      uses: ./.github/workflows/chart-changed.yaml
 
     generate-version:
     
-#      needs: [ "it", "check-changes" ]
-      needs: [ "check-changes" ]
-      if: ${{ needs.check-changes.outputs.changed }}
+      needs: [ "it", "check-changes" ]
+      if: needs.check-changes.outputs.changed == 'true'
       runs-on: ubuntu-latest
 
       outputs:
         version: ${{ steps.out.outputs.version }}
 
       steps:
-        - uses: actions/checkout@v2
+        - uses: actions/checkout@v7.0.1
 
         - id: pr
-          uses: actions-ecosystem/action-get-merged-pull-request@v1.0.1
+          uses: actions-ecosystem/action-get-merged-pull-request@59afe90821bb0b555082ce8ff1e36b03f91553d9  # v1.0.1
           with:
             github_token: ${{ secrets.GITHUB_TOKEN }}
 
-        - uses: zwaldowski/semver-release-action@v2
+        - uses: zwaldowski/semver-release-action@a6a8309186ccf60c52ea2463a723c78d3b924577  # v4
           with:
             dry_run: true
             bump: ${{ steps.pr.outputs.labels }}
@@ -89,13 +51,12 @@ jobs:
 
     deploy:
 
-#      needs: [ "it", "check-changes", "generate-version" ]
-      needs: [ "check-changes", "generate-version" ]
-      if: ${{ needs.check-changes.outputs.changed }}
+      needs: [ "it", "check-changes", "generate-version" ]
+      if: needs.check-changes.outputs.changed == 'true'
       runs-on: ubuntu-latest
 
       steps:
-        - uses: actions/checkout@v2
+        - uses: actions/checkout@v7.0.1
 
         - name: Fetch history
           run: git fetch --prune --unshallow
@@ -113,7 +74,11 @@ jobs:
             ./get_helm.sh
 
         # prepare yaml parser
-        - uses: actions/setup-go@v4
+        # setup-go dropped its implicit version default; without one it falls back to
+        # whatever the runner happens to ship.
+        - uses: actions/setup-go@v7.0.0
+          with:
+            go-version: stable
         - name: Install yq
           run: |
             go install github.com/mikefarah/yq/v4@latest
@@ -124,14 +89,52 @@ jobs:
               yq e -i '.version = "${{ needs.generate-version.outputs.version }}"' ./charts/access-node/Chart.yaml
 
         - name: Run chart-releaser
-          uses: helm/chart-releaser-action@v1.6.0
+          id: cr
+          uses: helm/chart-releaser-action@92c6b97fa9f664492a2592e0d1d80bc6bf378957  # v1.9.0
           env:
             CR_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
             CR_SKIP_EXISTING: true
           with:
             pages_branch: gh-pages
 
-        - uses: "marvinpinto/action-automatic-releases@latest"
+
+        # The suite proves the chart in the repository works; nothing proves that what we
+        # publish can actually be installed. Pull it back the way a consumer would -- through
+        # the Helm repository index, not the release URL -- so a broken or stale index is
+        # caught here rather than by whoever tries to install it.
+        #
+        # Runs after the index has been updated, and keeps retrying because that is not the
+        # same as the index being served: pushing to gh-pages starts a Pages build, and until
+        # it finishes the old index is still what answers. Retrying through that window is
+        # what separates a genuinely broken chart from one that is merely not published yet.
+        # helm repo update goes inside the loop so each attempt refetches rather than reusing
+        # the first, stale, index.
+        - name: Verify the published chart
+          if: steps.cr.outputs.changed_charts != ''
+          run: |
+            version="${{ needs.generate-version.outputs.version }}"
+            helm repo add access-node https://dome-marketplace.github.io/access-node/
+
+            for attempt in $(seq 1 15); do
+              helm repo update access-node > /dev/null
+              if helm pull access-node/access-node --version "$version"; then
+                break
+              fi
+              echo "chart $version not served yet (attempt $attempt), retrying"
+              sleep 20
+            done
+
+            if [ ! -f "access-node-$version.tgz" ]; then
+              echo "chart $version never became installable from https://dome-marketplace.github.io/access-node/"
+              exit 1
+            fi
+
+            # Renders rather than lints: the package vendors its dependencies, so this
+            # executes every template instead of only checking their shape.
+            helm template verify "access-node-$version.tgz" > /dev/null
+            echo "published chart $version installs and renders"
+
+        - uses: marvinpinto/action-automatic-releases@d68defdd11f9dcc7f52f35c1b7c236ee7513bcc1  # latest
           with:
             repo_token: "${{ secrets.GITHUB_TOKEN }}"
             automatic_release_tag: ${{ needs.generate-version.outputs.version }}
