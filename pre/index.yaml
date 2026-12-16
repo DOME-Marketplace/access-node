@@ -3,12 +3,12 @@ entries:
   access-node:
   - apiVersion: v2
     appVersion: 0.0.1
-    created: "2026-12-16T09:25:53.248168188Z"
+    created: "2026-12-16T11:20:33.914287253Z"
     dependencies:
     - condition: desmos.enabled
       name: desmos
       repository: https://in2workspace.github.io/helm-charts
-      version: 1.1.4
+      version: 1.1.5
     - alias: dlt-adapter-alastria
       condition: dlt-adapter-alastria.enabled
       name: dlt-adapter
@@ -47,7 +47,7 @@ entries:
       repository: https://dome-marketplace.github.io/tm-forum-charts
       version: 0.14.23
     description: Umbrella Chart for the DOME Marketplace access-node
-    digest: 97ebb0e2116a59e023e2674ee0b0602c35bc64e5c21919f5c84c623e22906d78
+    digest: d2618828fd07a6944428ee0ecbeeddcd5d77ae47f4ed12d7cfcb3161a78c3651
     name: access-node
     type: application
     urls:
@@ -3418,4 +3418,4 @@ entries:
     urls:
     - https://github.com/dome-marketplace/access-node/releases/download/dlt-adapter-1.0.3/dlt-adapter-1.0.3.tgz
     version: 1.0.3
-generated: "2026-12-16T09:25:53.248354357Z"
+generated: "2026-12-16T11:20:33.914437504Z"
