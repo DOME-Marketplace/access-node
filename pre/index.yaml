@@ -3,7 +3,7 @@ entries:
   access-node:
   - apiVersion: v2
     appVersion: 0.0.1
-    created: "2026-12-18T10:53:12.663197217Z"
+    created: "2026-12-18T10:53:43.582273564Z"
     dependencies:
     - condition: desmos.enabled
       name: desmos
@@ -47,7 +47,7 @@ entries:
       repository: https://dome-marketplace.github.io/tm-forum-charts
       version: 0.14.23
     description: Umbrella Chart for the DOME Marketplace access-node
-    digest: 55ef123c597da490bfa55156d9040cea2cf967fafba946bf764118e57b5fb1b4
+    digest: 8ba47abb6f5f77c2f8f057958f9e7474918f635a9dfbaeb54b3fa2fb28006e84
     name: access-node
     type: application
     urls:
@@ -3418,4 +3418,4 @@ entries:
     urls:
     - https://github.com/dome-marketplace/access-node/releases/download/dlt-adapter-1.0.3/dlt-adapter-1.0.3.tgz
     version: 1.0.3
-generated: "2026-12-18T10:53:12.663487793Z"
+generated: "2026-12-18T10:53:43.582444569Z"
